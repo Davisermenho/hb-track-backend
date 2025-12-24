@@ -1,0 +1,665 @@
+openapi: 3.1.0
+info:
+  title: HandLab API - Seasons
+  version: 1.0.0
+  description: |
+    Contrato do recurso Seasons (Temporadas).
+    
+    ## Regras aplicáveis
+    - RF4: Criação de temporadas (Dirigentes, Coordenadores, Treinadores)
+    - RF5: Encerramento automático de temporada (não manual após início)
+    - RF5.1: Cancelamento antes do início (sem dados vinculados)
+    - RF5.2: Interrupção após início (força maior)
+    - R37: Edição após encerramento exige ação administrativa auditada
+    - RDB4: Soft delete obrigatório (deleted_at, deleted_reason)
+    - 6.1.1: Status derivado por datas (planejada|ativa|interrompida|cancelada|encerrada)
+    
+    ## Observações de implementação
+    - `status` é derivado conforme seção 6.1.1 do fluxo; não armazenado diretamente
+    - `is_active` é legado e não será exposto na API
+    - Ações `interrupt` e `cancel` exigem migration futura para colunas `interrupted_at` e `canceled_at`
+
+security:
+  - bearerAuth: []
+
+servers:
+  - url: /v1
+    description: API v1
+
+paths:
+  /v1/seasons:
+    get:
+      operationId: listSeasons
+      summary: Listar temporadas
+      description: |
+        Lista temporadas com paginação, ordenação e filtros.
+        
+        **Regras:** RF4, R25/R26 (permissões por papel)
+      tags:
+        - seasons
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SortParam'
+        - $ref: '#/components/parameters/OrderParam'
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/YearFilter'
+        - $ref: '#/components/parameters/StartsAtFromFilter'
+        - $ref: '#/components/parameters/StartsAtToFilter'
+      responses:
+        '200':
+          description: Lista de temporadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonListResponse'
+              example:
+                items:
+                  - id: "550e8400-e29b-41d4-a716-446655440000"
+                    year: 2025
+                    name: "Temporada 2025"
+                    starts_at: "2025-01-01"
+                    ends_at: "2025-12-31"
+                    status: "ativa"
+                    created_at: "2024-11-01T10:00:00Z"
+                    updated_at: "2024-11-01T10:00:00Z"
+                page: 1
+                limit: 50
+                total: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+    post:
+      operationId: createSeason
+      summary: Criar temporada
+      description: |
+        Cria uma nova temporada.
+        
+        **Regras:** RF4 (Dirigentes, Coordenadores, Treinadores podem criar), R25/R26
+      tags:
+        - seasons
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonCreate'
+            example:
+              year: 2026
+              name: "Temporada 2026"
+              starts_at: "2026-01-01"
+              ends_at: "2026-12-31"
+      responses:
+        '201':
+          description: Temporada criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonResponse'
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440001"
+                year: 2026
+                name: "Temporada 2026"
+                starts_at: "2026-01-01"
+                ends_at: "2026-12-31"
+                status: "planejada"
+                created_at: "2025-12-22T10:00:00Z"
+                updated_at: "2025-12-22T10:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/seasons/{season_id}:
+    parameters:
+      - $ref: '#/components/parameters/SeasonIdParam'
+
+    get:
+      operationId: getSeason
+      summary: Obter temporada
+      description: |
+        Retorna detalhes de uma temporada específica.
+        
+        **Regras:** R25/R26 (permissões por papel)
+      tags:
+        - seasons
+      responses:
+        '200':
+          description: Detalhes da temporada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonResponse'
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                year: 2025
+                name: "Temporada 2025"
+                starts_at: "2025-01-01"
+                ends_at: "2025-12-31"
+                status: "ativa"
+                created_at: "2024-11-01T10:00:00Z"
+                updated_at: "2024-11-01T10:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      operationId: updateSeason
+      summary: Atualizar temporada
+      description: |
+        Atualiza parcialmente uma temporada.
+        
+        **Regras:**
+        - RF5: Não permite encerramento manual após início
+        - R37: Após encerramento, edição só via ação administrativa auditada
+        - RDB4: Soft delete via deleted_at/deleted_reason (não DELETE físico)
+        - 6.1.1: Status é derivado, não editável diretamente
+        
+        **Soft Delete (RDB4):**
+        Para exclusão lógica, envie `deleted_at` e `deleted_reason` no payload.
+      tags:
+        - seasons
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonUpdate'
+            examples:
+              update_name:
+                summary: Atualizar nome
+                value:
+                  name: "Temporada 2025 - Atualizada"
+              soft_delete:
+                summary: Soft delete (RDB4)
+                value:
+                  deleted_at: "2025-12-22T10:00:00Z"
+                  deleted_reason: "Temporada duplicada"
+      responses:
+        '200':
+          description: Temporada atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/409_season_interrupted_locked'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/seasons/{season_id}/interrupt:
+    parameters:
+      - $ref: '#/components/parameters/SeasonIdParam'
+
+    post:
+      operationId: interruptSeason
+      summary: Interromper temporada
+      description: |
+        Interrompe uma temporada ativa por força maior.
+        
+        **Regras:**
+        - RF5.2: Interrupção após início (força maior)
+        - R37: Bloqueia criação/edição de novos eventos
+        - 6.1.1: Status muda para "interrompida"
+        
+        **Efeitos:**
+        - Sistema bloqueia criação/edição de novos eventos
+        - Cancela automaticamente jogos futuros
+        - end_date permanece inalterada
+        - Tudo é auditado
+        
+        **Observação:** Requer migration futura para coluna `interrupted_at`.
+      tags:
+        - seasons
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonInterruptRequest'
+            example:
+              reason: "Pandemia - suspensão das atividades"
+      responses:
+        '200':
+          description: Temporada interrompida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonResponse'
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                year: 2025
+                name: "Temporada 2025"
+                starts_at: "2025-01-01"
+                ends_at: "2025-12-31"
+                status: "interrompida"
+                created_at: "2024-11-01T10:00:00Z"
+                updated_at: "2025-12-22T10:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/409_season_interrupted_locked'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/seasons/{season_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SeasonIdParam'
+
+    post:
+      operationId: cancelSeason
+      summary: Cancelar temporada
+      description: |
+        Cancela uma temporada antes do início.
+        
+        **Regras:**
+        - RF5.1: Cancelamento permitido apenas se a temporada não possuir dados vinculados
+        - 6.1.1: Status muda para "cancelada"
+        
+        **Pré-condições:**
+        - Temporada deve estar em status "planejada" (antes de starts_at)
+        - Não pode haver dados vinculados (equipes, jogos, treinos, etc.)
+        - Havendo dados, é obrigatório mover/encerrar esses registros antes
+        
+        **Observação:** Requer migration futura para coluna `canceled_at`.
+      tags:
+        - seasons
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonCancelRequest'
+            example:
+              reason: "Cancelamento por falta de inscrições"
+      responses:
+        '200':
+          description: Temporada cancelada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonResponse'
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440001"
+                year: 2026
+                name: "Temporada 2026"
+                starts_at: "2026-01-01"
+                ends_at: "2026-12-31"
+                status: "cancelada"
+                created_at: "2025-12-22T10:00:00Z"
+                updated_at: "2025-12-22T12:00:00Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Conflito - temporada não pode ser cancelada.
+            Possíveis causas: temporada já iniciada, ou possui dados vinculados (RF5.1).
+            
+            **Observação:** O código de erro específico para cancelamento com dados 
+            vinculados será definido em atualização futura do Contrato de erros por regra.
+            Por ora, valida-se a regra RF5.1 na lógica de negócio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: "conflict"
+                message: "Temporada não pode ser cancelada"
+                details:
+                  regra: "RF5.1"
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    SeasonIdParam:
+      name: season_id
+      in: path
+      required: true
+      description: UUID da temporada
+      schema:
+        type: string
+        format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+    PageParam:
+      name: page
+      in: query
+      description: Número da página (1-indexed)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      example: 1
+
+    LimitParam:
+      name: limit
+      in: query
+      description: Itens por página (máx 100)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      example: 50
+
+    SortParam:
+      name: sort
+      in: query
+      description: Campo para ordenação
+      schema:
+        type: string
+        enum: [created_at, starts_at, year]
+        default: created_at
+      example: year
+
+    OrderParam:
+      name: order
+      in: query
+      description: Direção da ordenação
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+      example: desc
+
+    StatusFilter:
+      name: status
+      in: query
+      description: |
+        Filtro por status derivado (6.1.1).
+        Valores: planejada, ativa, interrompida, cancelada, encerrada
+      schema:
+        type: string
+        enum: [planejada, ativa, interrompida, cancelada, encerrada]
+      example: ativa
+
+    YearFilter:
+      name: year
+      in: query
+      description: Filtro por ano exato
+      schema:
+        type: integer
+      example: 2025
+
+    StartsAtFromFilter:
+      name: starts_at_from
+      in: query
+      description: Filtro por data de início (a partir de)
+      schema:
+        type: string
+        format: date
+      example: "2025-01-01"
+
+    StartsAtToFilter:
+      name: starts_at_to
+      in: query
+      description: Filtro por data de início (até)
+      schema:
+        type: string
+        format: date
+      example: "2025-12-31"
+
+  schemas:
+    SeasonCreate:
+      type: object
+      required:
+        - year
+        - starts_at
+        - ends_at
+      properties:
+        year:
+          type: integer
+          description: Ano da temporada (único)
+          example: 2026
+        name:
+          type: string
+          description: Nome descritivo (opcional)
+          example: "Temporada 2026"
+        starts_at:
+          type: string
+          format: date
+          description: Data de início
+          example: "2026-01-01"
+        ends_at:
+          type: string
+          format: date
+          description: Data de término (deve ser > starts_at)
+          example: "2026-12-31"
+
+    SeasonUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Nome descritivo
+          example: "Temporada 2025 - Atualizada"
+        starts_at:
+          type: string
+          format: date
+          description: Data de início
+        ends_at:
+          type: string
+          format: date
+          description: Data de término
+        deleted_at:
+          type: string
+          format: date-time
+          description: "Soft delete timestamp (RDB4)"
+        deleted_reason:
+          type: string
+          description: "Motivo da exclusão lógica (obrigatório quando deleted_at presente)"
+
+    SeasonResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador único
+        year:
+          type: integer
+          description: Ano da temporada
+        name:
+          type: string
+          description: Nome descritivo
+        starts_at:
+          type: string
+          format: date
+          description: Data de início
+        ends_at:
+          type: string
+          format: date
+          description: Data de término
+        status:
+          type: string
+          enum: [planejada, ativa, interrompida, cancelada, encerrada]
+          readOnly: true
+          description: |
+            Status derivado conforme 6.1.1:
+            - planejada: now < starts_at AND canceled_at IS NULL
+            - ativa: now >= starts_at AND now <= ends_at AND interrupted_at IS NULL AND canceled_at IS NULL
+            - interrompida: interrupted_at IS NOT NULL AND now <= ends_at
+            - cancelada: canceled_at IS NOT NULL
+            - encerrada: now > ends_at AND canceled_at IS NULL
+        created_at:
+          type: string
+          format: date-time
+          description: Data de criação
+        updated_at:
+          type: string
+          format: date-time
+          description: Data da última atualização
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: "Timestamp de exclusão lógica (RDB4)"
+        deleted_reason:
+          type: string
+          nullable: true
+          description: "Motivo da exclusão lógica"
+
+    SeasonListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeasonResponse'
+        page:
+          type: integer
+          description: Página atual
+        limit:
+          type: integer
+          description: Itens por página
+        total:
+          type: integer
+          description: Total de itens
+
+    SeasonInterruptRequest:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: Motivo da interrupção (RF5.2)
+          example: "Pandemia - suspensão das atividades"
+
+    SeasonCancelRequest:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: Motivo do cancelamento (RF5.1)
+          example: "Cancelamento por falta de inscrições"
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Código do erro
+        message:
+          type: string
+          description: Mensagem legível
+        details:
+          type: object
+          nullable: true
+          description: Detalhes adicionais (ex. regra violada)
+          properties:
+            regra:
+              type: string
+              description: ID da regra violada
+
+  responses:
+    Unauthorized:
+      description: Credencial ausente ou inválida
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: "unauthorized"
+            message: "Credencial ausente ou inválida"
+            details: null
+
+    PermissionDenied:
+      description: Permissão insuficiente (R25/R26)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: "permission_denied"
+            message: "Permissão insuficiente"
+            details:
+              regra: "R25"
+
+    NotFound:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: "not_found"
+            message: "Temporada não encontrada"
+            details: null
+
+    409_season_interrupted_locked:
+      description: Temporada interrompida - operação bloqueada (RF5.2/R37)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: "season_locked"
+            message: "Temporada interrompida: criação/edição bloqueada"
+            details:
+              regra: "RF5.2"
+
+    ValidationError:
+      description: Erro de validação do payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: "validation_error"
+            message: "Erro de validação"
+            details:
+              field: "ends_at"
+              error: "ends_at deve ser maior que starts_at"
+
+tags:
+  - name: seasons
+    description: |
+      Gerenciamento de Temporadas.
+      
+      **Status derivado (6.1.1):**
+      - `planejada`: now < starts_at AND canceled_at IS NULL
+      - `ativa`: now >= starts_at AND now <= ends_at AND interrupted_at IS NULL AND canceled_at IS NULL
+      - `interrompida`: interrupted_at IS NOT NULL AND now <= ends_at
+      - `cancelada`: canceled_at IS NOT NULL
+      - `encerrada`: now > ends_at AND canceled_at IS NULL
+      
+      **Observação:** As ações `interrupt` e `cancel` exigem migration futura para as colunas `interrupted_at` e `canceled_at`.
+
+
+
+
+
