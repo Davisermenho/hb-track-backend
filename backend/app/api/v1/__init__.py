@@ -22,6 +22,7 @@ from app.api.v1.routers import (
     training_sessions,
     matches,
     match_events,
+    reports,
 )
 
 api_router = APIRouter()
@@ -59,3 +60,6 @@ api_router.include_router(training_sessions.router, prefix="/training-sessions",
 # === Matches & Events (R19, RD1-RD91, RDB13) ===
 api_router.include_router(matches.router)  # Já tem prefix /matches
 api_router.include_router(match_events.router)  # Já tem prefix definido internamente
+
+# === Reports (R1-R4: Training, Athlete, Wellness, Medical) ===
+api_router.include_router(reports.router, prefix="/reports", tags=["Reports"])

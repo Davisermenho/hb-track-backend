@@ -32,7 +32,17 @@
       "Bash(../.venv/Scripts/python.exe -m pytest tests/unit/test_config.py tests/unit/test_context.py -v)",
       "Bash(../.venv/Scripts/python.exe -c \"from app.core.config import settings; print\\(settings.API_TITLE\\)\")",
       "Bash(../.venv/Scripts/python.exe:*)",
-      "Bash(timeout 10 ../.venv/Scripts/python.exe:*)"
+      "Bash(timeout 10 ../.venv/Scripts/python.exe:*)",
+      "Bash(../../.venv/Scripts/alembic.exe revision:*)",
+      "Bash(../.venv/Scripts/alembic.exe revision:*)",
+      "Bash(mkdir:*)",
+      "Bash(touch:*)",
+      "Bash(wc:*)",
+      "Bash(timeout 180 .venv/Scripts/python.exe:*)",
+      "Bash($env:DATABASE_URL=\"postgresql://neondb_owner:npg_fmT3ctPrD8pW@ep-misty-pine-ad12ggz1-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require\")",
+      "Bash(cmd /c run_migration_staging.bat)",
+      "Bash(../../.venv/Scripts/alembic.exe:*)",
+      "Bash(../.venv/Scripts/alembic.exe:*)"
     ]
   }
 }
