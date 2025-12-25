@@ -11,7 +11,7 @@ from typing import Optional, Literal
 from datetime import date
 from uuid import UUID
 
-from app.core.database import get_db
+from app.core.db import get_db
 from app.core.context import ExecutionContext
 from app.api.v1.deps.auth import require_role
 
