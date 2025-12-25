@@ -16,6 +16,7 @@ from app.api.v1.routers import (
     training_sessions,
     matches,
     match_events,
+    reports,
 )
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "training_sessions",
     "matches",
     "match_events",
+    "reports",
 ]
 
 # Routers disponíveis mas não registrados ainda na API v1 (FASE 6+):
