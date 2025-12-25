@@ -4,11 +4,14 @@ uvicorn[standard]>=0.27.0
 python-dotenv>=1.0.0
 pydantic>=2.5.3
 pydantic-settings>=2.1.0
+email-validator>=2.1.0
 
 # Database
 sqlalchemy>=2.0.25
 alembic>=1.13.1
 psycopg2-binary>=2.9.9
+# Opcional (para AsyncSession com psycopg3)
+psycopg[binary]>=3.1.18
 
 # Security
 python-jose[cryptography]>=3.3.0
